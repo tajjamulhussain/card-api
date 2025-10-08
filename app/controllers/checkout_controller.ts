@@ -16,8 +16,11 @@ export default class BookingController {
       const body = request.body()
       const { name, card_number, language, set_name, year, manufacturer, number, line_items } = body
 
-      // Validate Shopify variant
-      const variantId = line_items?.[0]?.variant_id || null
+      // ✅ Validate line_items and variant
+      const firstItem = line_items?.[0]
+      const variantId = firstItem?.variant_id || null
+      const quantity = firstItem?.quantity || 1 // 👈 Use quantity from frontend (default to 1)
+
       if (!variantId) {
         return response.badRequest({
           code: 400,
@@ -25,28 +28,28 @@ export default class BookingController {
         })
       }
 
-      // Create Shopify checkout cart
+      // ✅ Prepare Shopify cart mutation
       const storefrontVariantId = `gid://shopify/ProductVariant/${variantId}`
       const graphqlQuery = {
         query: `
-          mutation cartCreate($input: CartInput!) {
-            cartCreate(input: $input) {
-              cart {
-                id
-                checkoutUrl
-              }
-              userErrors {
-                field
-                message
-              }
+        mutation cartCreate($input: CartInput!) {
+          cartCreate(input: $input) {
+            cart {
+              id
+              checkoutUrl
+            }
+            userErrors {
+              field
+              message
             }
           }
-        `,
+        }
+      `,
         variables: {
           input: {
             lines: [
               {
-                quantity: 1,
+                quantity: quantity, // 👈 dynamic quantity
                 merchandiseId: storefrontVariantId,
               },
             ],
@@ -86,7 +89,6 @@ export default class BookingController {
         })
       }
 
-      // ✅ Return only checkout URL here
       return response.ok({
         code: 200,
         message: 'Checkout created successfully',
