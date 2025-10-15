@@ -6,12 +6,20 @@ import path from 'node:path'
 
 type NoteAttribute = { name?: string; value?: string }
 
+type LineItem = {
+  id?: number
+  title?: string
+  quantity?: number
+  price?: string
+}
+
 type ShopifyOrder = {
   id: number
   name: string
   created_at?: string
   note?: string | null
   note_attributes?: NoteAttribute[]
+  line_items?: LineItem[]
 }
 
 function getNoteAttr(order: ShopifyOrder, key: string): string {
@@ -50,7 +58,10 @@ async function generateOrderCsv(
   const cardName = getNoteAttr(order, 'name')
   const setName = getNoteAttr(order, 'set_name')
   const cardNumber = getNoteAttr(order, 'card_number') || getNoteAttr(order, 'number')
-  const cardSurface = getNoteAttr(order, 'card_surface')
+
+  // Get product title from line_items for card_surface field
+  const productTitle = order.line_items?.[0]?.title || ''
+  const cardSurface = productTitle || getNoteAttr(order, 'card_surface')
 
   const rows: string[] = []
   rows.push(toCsvRow(headers))
