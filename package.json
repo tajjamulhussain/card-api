@@ -58,8 +58,10 @@
     "@vinejs/vine": "^3.0.1",
     "adonis-autoswagger": "^3.73.0",
     "axios": "^1.12.2",
+    "fs": "^0.0.1-security",
     "luxon": "^3.7.2",
     "mysql2": "^3.15.1",
+    "path": "^0.12.7",
     "reflect-metadata": "^0.2.2"
   },
   "hotHook": {

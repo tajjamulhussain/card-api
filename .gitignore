@@ -17,6 +17,7 @@ npm-debug.log
 yarn-error.log
 yarn.lock
 package-lock.json
+order_csv_exports
 
 
 # Editors specific
