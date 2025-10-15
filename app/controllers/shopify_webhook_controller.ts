@@ -195,6 +195,7 @@ export default class ShopifyWebhookController {
       }
 
       try {
+        // First check: Look for existing metafields
         const checkRes = await axios.get(
           `${adminApiUrl}/admin/api/2025-07/orders/${order.id}/metafields.json`,
           { headers: { 'X-Shopify-Access-Token': adminToken } }
@@ -202,7 +203,8 @@ export default class ShopifyWebhookController {
         const existingMetafield = (checkRes.data?.metafields || []).find(
           (m: any) =>
             (m.namespace === 'exports' && m.key === 'order_csv_file') ||
-            (m.namespace === 'exports' && m.key === 'order_csv_url')
+            (m.namespace === 'exports' && m.key === 'order_csv_url') ||
+            (m.namespace === 'exports' && m.key === 'processing_lock')
         )
         if (existingMetafield) {
           console.log('[webhook] CSV already processed for this order, skipping', {
@@ -217,13 +219,13 @@ export default class ShopifyWebhookController {
           })
         }
 
-        // Also check if order has the csv-export-available tag
+        // Second check: Look for the tag
         const orderRes = await axios.get(
           `${adminApiUrl}/admin/api/2025-07/orders/${order.id}.json`,
           { headers: { 'X-Shopify-Access-Token': adminToken } }
         )
         const orderTags = orderRes.data?.order?.tags || ''
-        if (orderTags.includes('csv-export-available')) {
+        if (orderTags.includes('csv-export-available') || orderTags.includes('csv-processing')) {
           console.log('[webhook] CSV already processed (tag found), skipping', {
             orderId: order.id,
             tags: orderTags,
@@ -234,6 +236,25 @@ export default class ShopifyWebhookController {
             skipped: true,
           })
         }
+
+        // Immediately set a processing lock to prevent race conditions
+        console.log('[webhook] setting processing lock')
+        const currentTags = orderTags
+        const lockTags = currentTags ? `${currentTags}, csv-processing` : 'csv-processing'
+
+        await axios.put(
+          `${adminApiUrl}/admin/api/2025-07/orders/${order.id}.json`,
+          {
+            order: {
+              id: order.id,
+              tags: lockTags,
+            },
+          },
+          {
+            headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
+          }
+        )
+        console.log('[webhook] processing lock set', { tags: lockTags })
       } catch (checkError: any) {
         console.warn('[webhook] metafield check failed, continuing', {
           error: checkError?.response?.data || checkError?.message,
@@ -596,17 +617,22 @@ Copy the link above and paste it in your browser to download the CSV file.`
         console.warn('[webhook] no fileId available, skipping file attachment')
       }
 
-      // Add tag at the end to mark as processed and prevent future duplicates
+      // Replace processing lock with completed tag
       try {
-        console.log('[webhook] marking order as processed with tag')
+        console.log('[webhook] replacing processing lock with completed tag')
         const currentOrderRes = await axios.get(
           `${adminApiUrl}/admin/api/2025-07/orders/${order.id}.json`,
           { headers: { 'X-Shopify-Access-Token': adminToken } }
         )
         const currentTags = currentOrderRes.data?.order?.tags || ''
-        const newTags = currentTags
-          ? `${currentTags}, csv-export-available`
-          : 'csv-export-available'
+
+        // Remove csv-processing and add csv-export-available
+        const tagsArray = currentTags.split(',').map((t: string) => t.trim())
+        const filteredTags = tagsArray.filter((t: string) => t !== 'csv-processing')
+        if (!filteredTags.includes('csv-export-available')) {
+          filteredTags.push('csv-export-available')
+        }
+        const newTags = filteredTags.join(', ')
 
         await axios.put(
           `${adminApiUrl}/admin/api/2025-07/orders/${order.id}.json`,
@@ -620,9 +646,9 @@ Copy the link above and paste it in your browser to download the CSV file.`
             headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
           }
         )
-        console.log('[webhook] order marked as processed', { tags: newTags })
+        console.log('[webhook] order marked as completed', { oldTags: currentTags, newTags })
       } catch (tagError: any) {
-        console.warn('[webhook] failed to mark order as processed', {
+        console.warn('[webhook] failed to mark order as completed', {
           error: tagError?.response?.data || tagError?.message,
         })
       }
