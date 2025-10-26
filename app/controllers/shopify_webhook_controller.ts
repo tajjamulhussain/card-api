@@ -11,6 +11,7 @@ type LineItem = {
   title?: string
   quantity?: number
   price?: string
+  properties?: Array<{ name?: string; value?: string }>
 }
 
 type ShopifyOrder = {
@@ -52,25 +53,122 @@ async function generateOrderCsv(
     'Card Surface',
   ]
 
-  const year = getNoteAttr(order, 'year')
-  const brand = getNoteAttr(order, 'manufacturer')
-  const language = getNoteAttr(order, 'language')
-  const cardName = getNoteAttr(order, 'name')
-  const setName = getNoteAttr(order, 'set_name')
-  const cardNumber = getNoteAttr(order, 'card_number') || getNoteAttr(order, 'number')
-
-  // Get product title from line_items for card_surface field
-  const productTitle = order.line_items?.[0]?.title || ''
-  const cardSurface = productTitle || getNoteAttr(order, 'card_surface')
+  console.log('[CSV] Generating CSV for order', {
+    orderId: order.id,
+    hasNoteAttributes: !!order.note_attributes?.length,
+    hasLineItems: !!order.line_items?.length,
+    lineItemsCount: order.line_items?.length || 0,
+  })
 
   const rows: string[] = []
   rows.push(toCsvRow(headers))
-  rows.push(toCsvRow([year, brand, language, cardName, setName, cardNumber, cardSurface]))
+
+  // Try Method 1: Read from note_attributes (cart-level attributes)
+  const yearStr = getNoteAttr(order, 'year')
+  const brandStr = getNoteAttr(order, 'manufacturer')
+  const languageStr = getNoteAttr(order, 'language')
+  const cardNameStr = getNoteAttr(order, 'name')
+  const setNameStr = getNoteAttr(order, 'set_name')
+  const cardNumberStr = getNoteAttr(order, 'card_number') || getNoteAttr(order, 'number')
+
+  console.log('[CSV] Note attributes data', {
+    year: yearStr,
+    brand: brandStr,
+    language: languageStr,
+    cardName: cardNameStr,
+    setName: setNameStr,
+    cardNumber: cardNumberStr,
+  })
+
+  // If we have comma-separated note attributes, use them
+  if (yearStr || brandStr || languageStr || cardNameStr || setNameStr || cardNumberStr) {
+    console.log('[CSV] Using note_attributes (cart-level) data')
+
+    // Get product title from line_items for card_surface field
+    const productTitle = order.line_items?.[0]?.title || ''
+    const cardSurfaceStr = productTitle || getNoteAttr(order, 'card_surface')
+
+    // Split comma-separated values into arrays
+    const years = yearStr ? yearStr.split(',').map((v) => v.trim()) : ['']
+    const brands = brandStr ? brandStr.split(',').map((v) => v.trim()) : ['']
+    const languages = languageStr ? languageStr.split(',').map((v) => v.trim()) : ['']
+    const cardNames = cardNameStr ? cardNameStr.split(',').map((v) => v.trim()) : ['']
+    const setNames = setNameStr ? setNameStr.split(',').map((v) => v.trim()) : ['']
+    const cardNumbers = cardNumberStr ? cardNumberStr.split(',').map((v) => v.trim()) : ['']
+    const cardSurfaces = cardSurfaceStr ? cardSurfaceStr.split(',').map((v) => v.trim()) : ['']
+
+    // Find the maximum length to create rows for each card
+    const maxLength = Math.max(
+      years.length,
+      brands.length,
+      languages.length,
+      cardNames.length,
+      setNames.length,
+      cardNumbers.length,
+      cardSurfaces.length
+    )
+
+    console.log('[CSV] Creating rows from note_attributes', { rowCount: maxLength })
+
+    // Create a row for each card
+    for (let i = 0; i < maxLength; i++) {
+      const row = [
+        years[i] || years[years.length - 1] || '',
+        brands[i] || brands[brands.length - 1] || '',
+        languages[i] || languages[languages.length - 1] || '',
+        cardNames[i] || cardNames[cardNames.length - 1] || '',
+        setNames[i] || setNames[setNames.length - 1] || '',
+        cardNumbers[i] || cardNumbers[cardNumbers.length - 1] || '',
+        cardSurfaces[i] || cardSurfaces[cardSurfaces.length - 1] || '',
+      ]
+      rows.push(toCsvRow(row))
+    }
+  }
+  // Method 2: Read from line_items properties (line item attributes)
+  else if (order.line_items && order.line_items.length > 0) {
+    console.log('[CSV] Using line_items properties data')
+
+    for (const lineItem of order.line_items) {
+      const props = lineItem.properties || []
+      console.log('[CSV] Line item properties', {
+        lineItemId: lineItem.id,
+        title: lineItem.title,
+        propsCount: props.length,
+        props: props,
+      })
+
+      const getProp = (key: string): string => {
+        const found = props.find((p) => p.name === key)
+        return (found?.value || '').toString()
+      }
+
+      const year = getProp('year')
+      const brand = getProp('manufacturer')
+      const language = getProp('language')
+      const cardName = getProp('name')
+      const setName = getProp('set_name')
+      const cardNumber = getProp('card_number') || getProp('number')
+      const cardSurface = lineItem.title || getProp('card_surface')
+
+      const row = [year, brand, language, cardName, setName, cardNumber, cardSurface]
+      rows.push(toCsvRow(row))
+    }
+  }
+  // Method 3: Fallback - empty row
+  else {
+    console.warn(
+      '[CSV] No data found in note_attributes or line_items properties, creating empty row'
+    )
+    rows.push(toCsvRow(['', '', '', '', '', '', '']))
+  }
 
   await fs.mkdir(targetDir, { recursive: true })
   const fileName = `order_${order.id}_card_collection.csv`
   const filePath = path.join(targetDir, fileName)
   await fs.writeFile(filePath, rows.join('\n'), 'utf8')
+
+  console.log('[CSV] File written', { fileName, rowCount: rows.length - 1 }) // -1 for header
+
   return { filePath, fileName }
 }
 

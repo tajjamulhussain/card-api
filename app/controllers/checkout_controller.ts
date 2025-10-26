@@ -28,8 +28,66 @@ export default class BookingController {
         })
       }
 
-      // ✅ Prepare Shopify cart mutation
+      // ✅ Split comma-separated values into arrays
+      const names = name ? name.split(',').map((v: string) => v.trim()) : ['']
+      const cardNumbers = card_number ? card_number.split(',').map((v: string) => v.trim()) : ['']
+      const languages = language ? language.split(',').map((v: string) => v.trim()) : ['']
+      const setNames = set_name ? set_name.split(',').map((v: string) => v.trim()) : ['']
+      const years = year ? year.split(',').map((v: string) => v.trim()) : ['']
+      const manufacturers = manufacturer
+        ? manufacturer.split(',').map((v: string) => v.trim())
+        : ['']
+      const numbers = number ? number.split(',').map((v: string) => v.trim()) : ['']
+
+      // ✅ Find the maximum length to create rows for each card
+      const maxLength = Math.max(
+        names.length,
+        cardNumbers.length,
+        languages.length,
+        setNames.length,
+        years.length,
+        manufacturers.length,
+        numbers.length
+      )
+
+      // ✅ Create line items for each card row
+      const cartLines = []
       const storefrontVariantId = `gid://shopify/ProductVariant/${variantId}`
+
+      for (let i = 0; i < maxLength; i++) {
+        cartLines.push({
+          quantity: quantity,
+          merchandiseId: storefrontVariantId,
+          attributes: [
+            { key: 'name', value: names[i] || names[names.length - 1] || '' },
+            {
+              key: 'card_number',
+              value: cardNumbers[i] || cardNumbers[cardNumbers.length - 1] || '',
+            },
+            { key: 'language', value: languages[i] || languages[languages.length - 1] || '' },
+            { key: 'set_name', value: setNames[i] || setNames[setNames.length - 1] || '' },
+            { key: 'year', value: years[i] || years[years.length - 1] || '' },
+            {
+              key: 'manufacturer',
+              value: manufacturers[i] || manufacturers[manufacturers.length - 1] || '',
+            },
+            { key: 'number', value: numbers[i] || numbers[numbers.length - 1] || '' },
+          ],
+        })
+      }
+
+      // ✅ Prepare cart-level attributes with ALL card data (comma-separated for webhook)
+      const cartAttributes = [
+        { key: 'name', value: name || '' },
+        { key: 'card_number', value: card_number || '' },
+        { key: 'language', value: language || '' },
+        { key: 'set_name', value: set_name || '' },
+        { key: 'year', value: year || '' },
+        { key: 'manufacturer', value: manufacturer || '' },
+        { key: 'number', value: number || '' },
+      ]
+
+      // ✅ Prepare Shopify cart mutation
       const graphqlQuery = {
         query: `
         mutation cartCreate($input: CartInput!) {
@@ -47,21 +105,8 @@ export default class BookingController {
       `,
         variables: {
           input: {
-            lines: [
-              {
-                quantity: quantity, // 👈 dynamic quantity
-                merchandiseId: storefrontVariantId,
-              },
-            ],
-            attributes: [
-              { key: 'name', value: name || '' },
-              { key: 'card_number', value: card_number || '' },
-              { key: 'language', value: language || '' },
-              { key: 'set_name', value: set_name || '' },
-              { key: 'year', value: year || '' },
-              { key: 'manufacturer', value: manufacturer || '' },
-              { key: 'number', value: number || '' },
-            ],
+            lines: cartLines,
+            attributes: cartAttributes,
           },
         },
       }
